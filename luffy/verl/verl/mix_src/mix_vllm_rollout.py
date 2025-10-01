@@ -150,29 +150,8 @@ class MIXvLLMRollout(vLLMRollout):
                 # logger.info('after idx_list length', len(idx_list))
                 tgt_input_ids = None
                 if 'tgt_input_ids' in prompts.batch: # in train mode
-                    # tgt_input_ids = prompts.batch['tgt_input_ids']  # [bsz, tgt_len]
                     tgt_input_ids_lst = prompts.batch['tgt_input_ids_lst']
                     tgt_input_ids = tgt_input_ids_lst.view(batch_size*self.config.n_prefix, -1) # (16, 2048)
-
-                    """
-                    prompts.batch
-
-                    (WorkerDict pid=272365) TensorDict(
-                    (WorkerDict pid=272365)     fields={
-                    (WorkerDict pid=272365)         attention_mask: Tensor(shape=torch.Size([8, 1024]), device=cuda:0, dtype=torch.int64, is_shared=True),
-                    (WorkerDict pid=272365)         input_ids: Tensor(shape=torch.Size([8, 1024]), device=cuda:0, dtype=torch.int64, is_shared=True),
-                    (WorkerDict pid=272365)         position_ids: Tensor(shape=torch.Size([8, 1024]), device=cuda:0, dtype=torch.int64, is_shared=True),
-                    (WorkerDict pid=272365)         tgt_input_ids: Tensor(shape=torch.Size([8, 2048]), device=cuda:0, dtype=torch.int64, is_shared=True)},
-                    (WorkerDict pid=484973)         tgt_input_ids_lst: Tensor(shape=torch.Size([8, 2, 2048]), device=cuda:0, dtype=torch.int64, is_shared=True)},
-                    (WorkerDict pid=272365)     batch_size=torch.Size([8]),
-                    (WorkerDict pid=272365)     device=None,
-                    (WorkerDict pid=272365)     is_shared=False)
-
-
-                    input_ids: prompt
-                    tgt_input_ids: response from offline experts
-                    """
-                    
                     
                     # add eos token id to the end of the target
                     tgt_list = [

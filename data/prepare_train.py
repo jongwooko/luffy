@@ -7,8 +7,8 @@ print(dataset[0])
 
 ret_dict = []
 for item in dataset:
+    item['target_lst'] = [item['target'][0]]
     ret_dict.append(item)
-
 
 train_df = pd.DataFrame(ret_dict)
 train_df.to_parquet("../data/openr1.parquet")
