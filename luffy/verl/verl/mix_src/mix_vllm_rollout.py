@@ -166,7 +166,8 @@ class MIXvLLMRollout(vLLMRollout):
                         for i in range(batch_size*self.config.n_prefix)
                     ]
                     
-                    tgt_list = sum([[tgt_list[i]] * (self.config.n // self.config.n_prefix) for i in range(len(tgt_list))], [])
+                    tgt_list = sum([tgt_list[i:i+self.config.n_prefix] * (self.config.n // self.config.n_prefix) 
+                                    for i in range(0, len(tgt_list), self.config.n_prefix)], [])
 
                     global_steps = prompts.meta_info['global_steps'] - 1 # we start from 1
                     import random
@@ -230,13 +231,17 @@ class MIXvLLMRollout(vLLMRollout):
                     output = self.inference_engine.generate(
                         prompts=None,
                         sampling_params=self.sampling_params,
-                        prompt_token_ids=idx_list,
+                        prompt_token_ids=[x for x, r in zip(idx_list, prefix_ratios) if r == 0.0],
+                        # prompt_token_ids=idx_list,
                         use_tqdm=False)
 
                 # Process outputs
-                response = output[0].to(idx.device)
+                # response = output[0].to(idx.device)
+                response = torch.full((len(prefix_ratios), output[0].size(1)), self.tokenizer.eos_token_id, device=output[0].device, dtype=output[0].dtype)
+                response[torch.tensor(prefix_ratios, device=output[0].device) == 0.0] = output[0]
                 # logger.info('example response', response)
                 # logger.info('example response shape', response.shape)
+                
                 
                 if 'tgt_input_ids' in prompts.batch:
                     # put the prefix back to the response
