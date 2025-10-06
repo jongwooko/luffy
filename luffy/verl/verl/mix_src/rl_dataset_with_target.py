@@ -84,7 +84,7 @@ class RLHFDatasetWithTarget(RLHFDataset):
                  filter_targets=False,
                  sample_target_ratio=1.0,
                  target_list_key='target_lst',
-                 max_num_targets=2,
+                 max_num_targets=3,
                  target_probs_key='target_ds_qwen_7b_probs',
         ):
         super().__init__(parquet_files, tokenizer, prompt_key, max_prompt_length, filter_prompts, cache_dir, chat_template_func, return_raw_chat, truncation)
@@ -164,7 +164,8 @@ class RLHFDatasetWithTarget(RLHFDataset):
             else:
                 tgt_input_ids_lst = [self._process_target(tgt["content"], prompt_with_chat_template, add_eos=True) for tgt in target_list]
                 if len(tgt_input_ids_lst) <= self.max_num_targets:
-                    tgt_input_ids_lst.extend([torch.zeros_like(tgt_input_ids_lst[0]).fill_(self.tokenizer.pad_token_id)] * (self.max_num_targets - len(tgt_input_ids_lst)))
+                    assert len(tgt_input_ids_lst) == self.max_num_targets
+                    # tgt_input_ids_lst.extend([torch.zeros_like(tgt_input_ids_lst[0]).fill_(self.tokenizer.pad_token_id)] * (self.max_num_targets - len(tgt_input_ids_lst)))
                 else:
                     tgt_input_ids_lst = tgt_input_ids_lst[:self.max_num_targets]
             row_dict['tgt_input_ids_lst'] = torch.stack(tgt_input_ids_lst, dim=0) # [max_num_targets, max_target_length]

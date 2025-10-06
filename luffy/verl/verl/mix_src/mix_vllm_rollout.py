@@ -32,6 +32,7 @@ import torch.distributed
 from tensordict import TensorDict
 import traceback
 from torch import nn
+import math
 
 from verl import DataProto
 from verl.utils.torch_functional import get_eos_mask, pad_sequence_to_length
@@ -151,7 +152,10 @@ class MIXvLLMRollout(vLLMRollout):
                 tgt_input_ids = None
                 if 'tgt_input_ids' in prompts.batch: # in train mode
                     tgt_input_ids_lst = prompts.batch['tgt_input_ids_lst']
-                    tgt_input_ids = tgt_input_ids_lst.view(batch_size*self.config.n_prefix, -1) # (16, 2048)
+                    if tgt_input_ids_lst.size(1) > self.config.n_prefix:
+                        ii = torch.randperm(tgt_input_ids_lst.size(1), device=tgt_input_ids_lst.device)[:self.config.n_prefix]  # (n_prefix,)
+                        tgt_input_ids_lst = tgt_input_ids_lst[:, ii, :]
+                    tgt_input_ids = tgt_input_ids_lst.view(batch_size*self.config.n_prefix, -1)
                     
                     # add eos token id to the end of the target
                     tgt_list = [
@@ -166,8 +170,10 @@ class MIXvLLMRollout(vLLMRollout):
                         for i in range(batch_size*self.config.n_prefix)
                     ]
                     
-                    tgt_list = sum([tgt_list[i:i+self.config.n_prefix] * (self.config.n // self.config.n_prefix) 
-                                    for i in range(0, len(tgt_list), self.config.n_prefix)], [])
+                    tgt_list = sum([
+                        (tgt_list[i:i+self.config.n_prefix] * math.ceil(self.config.n / self.config.n_prefix))[:self.config.n]
+                        for i in range(0, len(tgt_list), self.config.n_prefix)], [])
+                    tgt_list = tgt_list[:self.config.n * batch_size]
 
                     global_steps = prompts.meta_info['global_steps'] - 1 # we start from 1
                     import random
@@ -231,14 +237,16 @@ class MIXvLLMRollout(vLLMRollout):
                     output = self.inference_engine.generate(
                         prompts=None,
                         sampling_params=self.sampling_params,
-                        prompt_token_ids=[x for x, r in zip(idx_list, prefix_ratios) if r == 0.0],
-                        # prompt_token_ids=idx_list,
+                        prompt_token_ids=[x for x, r in zip(idx_list, prefix_ratios) if r == 0.0] if prefix_ratios is not None else idx_list,
                         use_tqdm=False)
 
                 # Process outputs
                 # response = output[0].to(idx.device)
-                response = torch.full((len(prefix_ratios), output[0].size(1)), self.tokenizer.eos_token_id, device=output[0].device, dtype=output[0].dtype)
-                response[torch.tensor(prefix_ratios, device=output[0].device) == 0.0] = output[0]
+                if prefix_ratios is not None:
+                    response = torch.full((len(prefix_ratios), output[0].size(1)), self.tokenizer.eos_token_id, device=idx.device, dtype=output[0].dtype)
+                    response[torch.tensor(prefix_ratios, device=output[0].device) == 0.0] = output[0].to(idx.device)
+                else:
+                    response = output[0].to(idx.device)
                 # logger.info('example response', response)
                 # logger.info('example response shape', response.shape)
                 
@@ -279,8 +287,10 @@ class MIXvLLMRollout(vLLMRollout):
                 if self.config.n > 1 and do_sample:
                     idx = idx.repeat_interleave(self.config.n, dim=0)
                     if tgt_input_ids is not None:
+                        tgt_input_ids = tgt_input_ids.view(batch_size, self.config.n_prefix, -1)
                         tgt_input_ids = tgt_input_ids.repeat_interleave(
-                            self.config.n // self.config.n_prefix, dim=0)
+                            math.ceil(self.config.n / self.config.n_prefix), dim=1)
+                        tgt_input_ids = tgt_input_ids[:, :self.config.n, :].reshape(batch_size * self.config.n, -1)
                     else:
                         tgt_input_ids = None
                     attention_mask = attention_mask.repeat_interleave(
