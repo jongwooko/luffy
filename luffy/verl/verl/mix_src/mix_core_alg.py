@@ -206,13 +206,13 @@ def compute_token_on_off_policy_loss(
         off_ratio_mean = torch.tensor(0.0)
 
     off_pg_losses = -advantages * off_ratio
-    off_pg_loss = verl_F.masked_mean(off_pg_losses, prefix_mask * eos_mask)
+    off_pg_loss = verl_F.masked_mean(off_pg_losses, (advantages > 0) * prefix_mask * eos_mask)
     if off_pg_loss.isnan().item() is True:
         off_pg_loss = torch.tensor(0.0)
     off_pg_clipfrac = torch.tensor(0.0)
     
     prefix_mask = prefix_mask.float()
-    pg_losses = off_pg_losses * prefix_mask + on_pg_losses * (1 - prefix_mask)
+    pg_losses = off_pg_losses * prefix_mask * (advantages > 0) + on_pg_losses * (1 - prefix_mask)
     
     # log on/off probs
     off_policy_probs = torch.exp(log_prob)
