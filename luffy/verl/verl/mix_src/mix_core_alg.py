@@ -74,6 +74,7 @@ def compute_token_on_off_policy_loss(
     cliprange, 
     clip_upper_bound,
     prefix_mask, 
+    entropy,
     off_cliprange, 
     off_normalize=False, 
     off_abs_cliprange=None, 
@@ -205,14 +206,23 @@ def compute_token_on_off_policy_loss(
     if off_ratio_mean.isnan().any().item():
         off_ratio_mean = torch.tensor(0.0)
 
+    masked_entropy = entropy[prefix_mask.bool() & (advantages > 0)]
+    if masked_entropy.numel() == 0:
+        entropy_mask = torch.zeros_like(prefix_mask, dtype=torch.bool)
+    else:
+        k = int(0.2 * masked_entropy.numel())
+        if k < 1: k = 1
+        topk_threshold = torch.kthvalue(masked_entropy, masked_entropy.numel() - k + 1).values.item()
+        entropy_mask = (entropy >= topk_threshold) & prefix_mask.bool() & (advantages > 0)
+
     off_pg_losses = -advantages * off_ratio
-    off_pg_loss = verl_F.masked_mean(off_pg_losses, (advantages > 0) * prefix_mask * eos_mask)
+    off_pg_loss = verl_F.masked_mean(off_pg_losses, prefix_mask * eos_mask * entropy_mask)
     if off_pg_loss.isnan().item() is True:
         off_pg_loss = torch.tensor(0.0)
     off_pg_clipfrac = torch.tensor(0.0)
     
     prefix_mask = prefix_mask.float()
-    pg_losses = off_pg_losses * prefix_mask * (advantages > 0) + on_pg_losses * (1 - prefix_mask)
+    pg_losses = off_pg_losses * prefix_mask * entropy_mask + on_pg_losses * (1 - prefix_mask)
     
     # log on/off probs
     off_policy_probs = torch.exp(log_prob)

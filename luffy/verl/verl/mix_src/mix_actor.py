@@ -152,6 +152,7 @@ class MIXDataParallelPPOActor(DataParallelPPOActor):
                             cliprange=clip_ratio,
                             clip_upper_bound=self.config.clip_upper_bound,
                             prefix_mask=data['prefix_mask'],
+                            entropy=entropy,
                             off_cliprange=self.config.off_policy_cliprange,
                             off_normalize=self.config.off_policy_normalize,
                             off_max_clip=self.config.off_policy_max_clip if self.config.off_policy_max_clip != -1 else None,

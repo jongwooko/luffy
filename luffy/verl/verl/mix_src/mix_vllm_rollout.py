@@ -153,9 +153,9 @@ class MIXvLLMRollout(vLLMRollout):
                 if 'tgt_input_ids' in prompts.batch: # in train mode
                     tgt_input_ids_lst = prompts.batch['tgt_input_ids_lst']
                     if tgt_input_ids_lst.size(1) > self.config.n_prefix:
-                        ii = torch.randperm(tgt_input_ids_lst.size(1), device=tgt_input_ids_lst.device)[:self.config.n_prefix]  # (n_prefix,)
-                        tgt_input_ids_lst = tgt_input_ids_lst[:, ii, :]
-                    tgt_input_ids = tgt_input_ids_lst.view(batch_size*self.config.n_prefix, -1)
+                        # ii = torch.randperm(tgt_input_ids_lst.size(1), device=tgt_input_ids_lst.device)[:self.config.n_prefix]  # (n_prefix,)
+                        tgt_input_ids_lst = tgt_input_ids_lst[:, :self.config.n_prefix, :]
+                    tgt_input_ids = tgt_input_ids_lst.contiguous().view(batch_size*self.config.n_prefix, -1)
                     
                     # add eos token id to the end of the target
                     tgt_list = [
@@ -182,6 +182,7 @@ class MIXvLLMRollout(vLLMRollout):
                         assert len(tgt_list) == self.config.n * batch_size
                         prefix_ratios = []
                         for i in range(batch_size):
+                            # prefix_ratios.extend([1.0, 0.25])
                             prefix_ratios.extend([random.uniform(self.config.min_prefix_ratio, self.config.max_prefix_ratio) for _ in range(self.config.n_prefix)])
                             prefix_ratios.extend([0.0] * (self.config.n - self.config.n_prefix))
                         assert len(prefix_ratios) == len(tgt_list)
@@ -237,19 +238,18 @@ class MIXvLLMRollout(vLLMRollout):
                     output = self.inference_engine.generate(
                         prompts=None,
                         sampling_params=self.sampling_params,
-                        prompt_token_ids=[x for x, r in zip(idx_list, prefix_ratios) if r == 0.0] if prefix_ratios is not None else idx_list,
+                        prompt_token_ids=[x for x, r in zip(idx_list, prefix_ratios) if r != 1.0] if prefix_ratios is not None else idx_list,
                         use_tqdm=False)
 
                 # Process outputs
                 # response = output[0].to(idx.device)
                 if prefix_ratios is not None:
                     response = torch.full((len(prefix_ratios), output[0].size(1)), self.tokenizer.eos_token_id, device=idx.device, dtype=output[0].dtype)
-                    response[torch.tensor(prefix_ratios, device=output[0].device) == 0.0] = output[0].to(idx.device)
+                    response[torch.tensor(prefix_ratios, device=output[0].device) != 1.0] = output[0].to(idx.device)
                 else:
                     response = output[0].to(idx.device)
                 # logger.info('example response', response)
                 # logger.info('example response shape', response.shape)
-                
                 
                 if 'tgt_input_ids' in prompts.batch:
                     # put the prefix back to the response
@@ -329,7 +329,7 @@ class MIXvLLMRollout(vLLMRollout):
                         'position_ids': position_ids,
                     },
                     batch_size=batch_size)
-                
+
                 if tgt_input_ids is not None:
                     batch['tgt_input_ids'] = tgt_input_ids
                 
@@ -339,7 +339,7 @@ class MIXvLLMRollout(vLLMRollout):
                 # Free cache if configured
                 if self.config.free_cache_engine:
                     self.inference_engine.free_cache_engine()
-
+                    
                 if prefix_ratios is not None:
                     meta_info = {
                         'prefix_ratios': prefix_ratios,
